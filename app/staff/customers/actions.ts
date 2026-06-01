@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireFullStaff } from "@/lib/auth";
 import { sendCustomerWelcome } from "@/lib/email";
 import { createServiceClient } from "@/lib/supabase/server";
-import { appUrl } from "@/lib/stripe";
+import { appUrl, confirmUrl } from "@/lib/stripe";
 import { addDays } from "@/lib/format";
 import { isTimeInWindow } from "@/lib/hours";
 import { getBoardingRateCents } from "@/lib/settings";
@@ -78,14 +78,17 @@ export async function createCustomer(formData: FormData) {
     );
   }
 
-  // Mint the auth user + invite link (does not send an email itself).
-  const redirectTo = `${appUrl()}/auth/callback?next=${encodeURIComponent("/onboarding/set-password")}`;
+  // Mint the auth user (does not send an email itself). We build the email
+  // link ourselves from the returned token_hash and point it at /auth/confirm
+  // — admin-minted action_links complete via the implicit/hash flow, which our
+  // server callback can't read ("Missing auth code").
+  const redirectTo = `${appUrl()}/auth/confirm?next=${encodeURIComponent("/onboarding/set-password")}`;
   const { data, error } = await svc.auth.admin.generateLink({
     type: "invite",
     email: emailRaw,
     options: { redirectTo, data: { full_name } },
   });
-  if (error || !data?.user || !data.properties?.action_link) {
+  if (error || !data?.user || !data.properties?.hashed_token) {
     listErr(error?.message ?? "Failed to create the account.");
   }
 
@@ -106,7 +109,7 @@ export async function createCustomer(formData: FormData) {
     await sendCustomerWelcome({
       to: emailRaw,
       customerName: full_name,
-      actionUrl: data.properties.action_link,
+      actionUrl: confirmUrl("invite", data.properties.hashed_token, "/onboarding/set-password"),
     });
   }
 
@@ -178,20 +181,20 @@ export async function resendCustomerInvite(formData: FormData) {
   if (!customer) customerErr(id, "Customer not found.");
   if (customer.role !== "customer") customerErr(id, "That account isn't a customer.");
 
-  const redirectTo = `${appUrl()}/auth/callback?next=${encodeURIComponent("/onboarding/set-password")}`;
+  const redirectTo = `${appUrl()}/auth/confirm?next=${encodeURIComponent("/onboarding/set-password")}`;
   const { data, error } = await svc.auth.admin.generateLink({
     type: "magiclink",
     email: customer.email,
     options: { redirectTo },
   });
-  if (error || !data?.properties?.action_link) {
+  if (error || !data?.properties?.hashed_token) {
     customerErr(id, error?.message ?? "Failed to generate link.");
   }
 
   await sendCustomerWelcome({
     to: customer.email,
     customerName: customer.full_name,
-    actionUrl: data.properties.action_link,
+    actionUrl: confirmUrl("magiclink", data.properties.hashed_token, "/onboarding/set-password"),
     resend: true,
   });
 

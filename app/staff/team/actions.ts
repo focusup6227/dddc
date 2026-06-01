@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireFullStaff } from "@/lib/auth";
 import { sendStaffInvite } from "@/lib/email";
 import { createServiceClient } from "@/lib/supabase/server";
-import { appUrl } from "@/lib/stripe";
+import { appUrl, confirmUrl } from "@/lib/stripe";
 
 function str(v: FormDataEntryValue | null): string | null {
   if (v == null) return null;
@@ -59,15 +59,17 @@ export async function inviteJuniorStaff(formData: FormData) {
     redirect("/staff/team?saved=" + encodeURIComponent("Account promoted to junior staff."));
   }
 
-  // New email — mint a magic link via the admin API (this creates the user
-  // but does NOT send an email), then deliver via Resend.
-  const redirectTo = `${appUrl()}/auth/callback?next=${encodeURIComponent("/onboarding/set-password")}`;
+  // New email — mint the user via the admin API (this creates the user but
+  // does NOT send an email). We build the link ourselves from the returned
+  // token_hash and route it through /auth/confirm — admin-minted action_links
+  // complete via the implicit/hash flow our server callback can't read.
+  const redirectTo = `${appUrl()}/auth/confirm?next=${encodeURIComponent("/onboarding/set-password")}`;
   const { data, error } = await svc.auth.admin.generateLink({
     type: "invite",
     email: emailRaw,
     options: { redirectTo },
   });
-  if (error || !data?.user || !data.properties?.action_link) {
+  if (error || !data?.user || !data.properties?.hashed_token) {
     err(error?.message ?? "Failed to create invite.");
   }
 
@@ -81,7 +83,7 @@ export async function inviteJuniorStaff(formData: FormData) {
   await sendStaffInvite({
     to: emailRaw,
     inviterName,
-    actionUrl: data.properties.action_link,
+    actionUrl: confirmUrl("invite", data.properties.hashed_token, "/onboarding/set-password"),
   });
 
   revalidatePath("/staff/team");
@@ -176,20 +178,20 @@ export async function resendInvite(formData: FormData) {
   const svc = createServiceClient();
   // The user already exists, so 'magiclink' is the right type — it gives
   // them a fresh login link without trying to re-create the account.
-  const redirectTo = `${appUrl()}/auth/callback?next=${encodeURIComponent("/onboarding/set-password")}`;
+  const redirectTo = `${appUrl()}/auth/confirm?next=${encodeURIComponent("/onboarding/set-password")}`;
   const { data, error } = await svc.auth.admin.generateLink({
     type: "magiclink",
     email,
     options: { redirectTo },
   });
-  if (error || !data?.properties?.action_link) {
+  if (error || !data?.properties?.hashed_token) {
     err(error?.message ?? "Failed to generate link.");
   }
 
   await sendStaffInvite({
     to: email,
     inviterName,
-    actionUrl: data.properties.action_link,
+    actionUrl: confirmUrl("magiclink", data.properties.hashed_token, "/onboarding/set-password"),
     resend: true,
   });
 
