@@ -154,7 +154,7 @@ export default async function HomePage() {
             </h1>
             <p className="mt-6 text-lg leading-relaxed text-ink-700">
               Dixon Doggy Day Care &amp; Boarding is a tiny, family-run spot where
-              your pup spends the day playing, napping, and getting spoiled — never
+              your pup spends the day playing, napping, and getting spoiled — rarely
               kenneled, never alone.
             </p>
             <div className="mt-8 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-center md:justify-start">
