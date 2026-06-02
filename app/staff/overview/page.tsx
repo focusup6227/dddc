@@ -7,7 +7,7 @@ import type {
   CustomerPackage,
   Profile,
 } from "@/lib/supabase/types";
-import { addDays, formatMoney, todayISO } from "@/lib/format";
+import { addDays, formatMoney, todayISO, zonedDayStartUTC } from "@/lib/format";
 import {
   getDayCounts,
   getMaxDogsPerDay,
@@ -28,6 +28,12 @@ export default async function StaffOverviewPage() {
   const today = todayISO();
   const monthStart = `${today.slice(0, 7)}-01`;
   const nextMonth = nextMonthStart(today);
+  // created_at is a UTC timestamptz; the bare month-boundary date strings above
+  // are fine for the `date`-typed service_date column but would slice the month
+  // at UTC midnight for timestamps. Pin those boundaries to local midnight so
+  // evening-local signups/purchases land in the right month.
+  const monthStartTs = zonedDayStartUTC(monthStart);
+  const nextMonthTs = zonedDayStartUTC(nextMonth);
 
   const [
     bookingsRes,
@@ -48,8 +54,8 @@ export default async function StaffOverviewPage() {
     supabase
       .from("customer_packages")
       .select("*")
-      .gte("created_at", monthStart)
-      .lt("created_at", nextMonth),
+      .gte("created_at", monthStartTs)
+      .lt("created_at", nextMonthTs),
     supabase.from("profiles").select("*").eq("role", "customer"),
     supabase
       .from("customer_packages")
@@ -160,10 +166,15 @@ export default async function StaffOverviewPage() {
     .slice(0, 5)
     .map(([id, count]) => ({ profile: custById.get(id), count, id }));
 
-  // New customers this month.
-  const newCustomersCount = customers.filter(
-    (c) => c.created_at >= monthStart && c.created_at < nextMonth,
-  ).length;
+  // New customers this month. Compare as instants against the local-midnight
+  // boundaries — created_at is a UTC timestamp, so a lexical string compare to a
+  // bare date would again misattribute evening-local signups near month edges.
+  const monthStartMs = Date.parse(monthStartTs);
+  const nextMonthMs = Date.parse(nextMonthTs);
+  const newCustomersCount = customers.filter((c) => {
+    const t = Date.parse(c.created_at);
+    return t >= monthStartMs && t < nextMonthMs;
+  }).length;
 
   // Outstanding balances: every unpaid, non-canceled booking plus every unpaid
   // dog-wash add-on (any date, not just this month). Stay amounts mirror the

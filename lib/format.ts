@@ -69,6 +69,47 @@ export function todayISO(): string {
   }).format(new Date()); // en-CA formats as "YYYY-MM-DD"
 }
 
+/**
+ * The UTC instant (ISO string) for local midnight of a YYYY-MM-DD date in the
+ * daycare's timezone. Use this to filter timestamptz columns (e.g. created_at)
+ * by local calendar month: comparing such a column to a bare date string makes
+ * Postgres treat the boundary as UTC midnight, so evening-local activity near a
+ * month edge gets misattributed to the adjacent month. This pins the boundary
+ * to the same wall-clock "today" that todayISO() resolves.
+ */
+export function zonedDayStartUTC(
+  dateISO: string,
+  tz = process.env.DAYCARE_TIMEZONE ?? "America/Chicago",
+): string {
+  const [y, m, d] = dateISO.split("-").map(Number);
+  const naiveUTC = Date.UTC(y, (m ?? 1) - 1, d ?? 1);
+  // Read back the wall-clock time this UTC instant shows in `tz`; the gap
+  // between that and the naive value is the zone's offset at this date.
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    hour12: false,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(naiveUTC));
+  const map: Record<string, string> = {};
+  for (const p of parts) map[p.type] = p.value;
+  const hour = map.hour === "24" ? 0 : Number(map.hour);
+  const wallAsUTC = Date.UTC(
+    Number(map.year),
+    Number(map.month) - 1,
+    Number(map.day),
+    hour,
+    Number(map.minute),
+    Number(map.second),
+  );
+  const offset = wallAsUTC - naiveUTC;
+  return new Date(naiveUTC - offset).toISOString();
+}
+
 export function addDays(isoOrDate: string | Date, days: number): string {
   const d = typeof isoOrDate === "string" ? new Date(isoOrDate) : new Date(isoOrDate);
   d.setDate(d.getDate() + days);
