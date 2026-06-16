@@ -1,5 +1,6 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireFullStaff, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -98,6 +99,31 @@ export async function staffCancelBooking(formData: FormData) {
   revalidatePath("/staff");
   revalidatePath(`/staff/dogs/${booking.dog_id}`);
   revalidatePath(`/staff/customers/${booking.customer_id}`);
+}
+
+/**
+ * Admin-only soft delete. Dogs are referenced by bookings, notes, incidents,
+ * and recurring plans (with cascading FKs), so we never hard delete — flipping
+ * `active` to false removes the dog from every active list (staff dogs,
+ * customer booking flows, incident pickers) while preserving its history.
+ */
+export async function archiveDog(formData: FormData) {
+  await requireFullStaff();
+  const dog_id = String(formData.get("dog_id") ?? "");
+  if (!dog_id) return;
+
+  const supabase = await createClient();
+  const { data: dog } = await supabase
+    .from("dogs")
+    .select("owner_id")
+    .eq("id", dog_id)
+    .maybeSingle<{ owner_id: string }>();
+
+  await supabase.from("dogs").update({ active: false }).eq("id", dog_id);
+
+  revalidatePath("/staff/dogs");
+  if (dog?.owner_id) revalidatePath(`/staff/customers/${dog.owner_id}`);
+  redirect("/staff/dogs");
 }
 
 export async function updateStaffNotes(formData: FormData) {

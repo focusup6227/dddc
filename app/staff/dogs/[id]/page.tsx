@@ -23,6 +23,7 @@ import {
   INCIDENT_SEVERITY_LABEL,
 } from "@/lib/incidents";
 import { addDogNote, updateStaffNotes } from "../../actions";
+import ArchiveDogButton from "./ArchiveDogButton";
 
 export default async function StaffDogDetailPage({
   params,
@@ -84,7 +85,7 @@ export default async function StaffDogDetailPage({
     <div className="space-y-8 animate-fade-up">
       <header className="flex flex-wrap items-center gap-5">
         <DogAvatar photoPath={dog.photo_path} name={dog.name} size={96} />
-        <div>
+        <div className="flex-1">
           <h1 className="font-display text-3xl font-bold text-ink-900">
             {dog.name}
           </h1>
@@ -106,6 +107,11 @@ export default async function StaffDogDetailPage({
             </p>
           )}
         </div>
+        {!isJunior && (
+          <div className="ml-auto self-start">
+            <ArchiveDogButton dogId={dog.id} dogName={dog.name} />
+          </div>
+        )}
       </header>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
